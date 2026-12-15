@@ -4,6 +4,7 @@ HTTP API of the service and through the fake store.
 
 Timings are short so that an install takes about half a second.
 """
+import os
 import time
 from collections.abc import Callable
 
@@ -20,16 +21,47 @@ FAST = dict(download=0.3, install=0.2, offline_return=1.0, defrost_on_first_inst
 ALL = [f"frys-{n:02d}" for n in range(1, 11)]
 
 
-def wait_until(predicate: Callable[[], object], timeout: float = 30.0, message: str = "condition"):
-    """Polls until `predicate()` is truthy and returns that value; fails after `timeout` seconds."""
-    deadline = time.monotonic() + timeout
+# With the timings above nothing in the store stands still for more than about a second, so a
+# rollout that shows no change for this long has stopped: the wait fails then instead of
+# running out its whole timeout. Raise it on a very slow machine.
+STALL_SECONDS = float(os.environ.get("ACCEPTANCE_STALL_SECONDS", "3.0"))
+
+
+def wait_until(predicate: Callable[[], object], timeout: float = 30.0, message: str = "condition",
+               progress: Callable[[], object] | None = None):
+    """Polls until `predicate()` is truthy and returns that value; fails after `timeout` seconds.
+
+    With `progress`, it also fails once `progress()` has returned the same value for
+    STALL_SECONDS: the condition is not coming, so there is no point in waiting out `timeout`.
+    """
+    now = time.monotonic()
+    deadline = now + timeout
+    last, changed_at = (progress(), now) if progress else (None, now)
     while True:
         value = predicate()
         if value:
             return value
-        if time.monotonic() > deadline:
+        now = time.monotonic()
+        if now > deadline:
             pytest.fail(f"timed out after {timeout}s waiting for {message}")
+        if progress:
+            current = progress()
+            if current != last:
+                last, changed_at = current, now
+            elif now - changed_at > STALL_SECONDS:
+                pytest.fail(f"nothing changed for {STALL_SECONDS}s while waiting for {message}")
         time.sleep(0.05)
+
+
+def rollout_progress(service: "Service", rollout_id: int) -> Callable[[], object]:
+    """What changes while a rollout moves: its state, each freezer's state, attempts and error, and
+    every install command the store has received with its state. Timestamps are left out."""
+    def snapshot():
+        rollout = service.rollout(rollout_id)
+        return (rollout["state"],
+                [(f["freezer_id"], f["state"], f["attempts"], f["error"]) for f in rollout["freezers"]],
+                [(i.id, i.state) for i in service.store.all_installs()])
+    return snapshot
 
 
 class Service:

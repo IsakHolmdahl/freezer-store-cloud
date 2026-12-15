@@ -4,7 +4,7 @@ They fail until the feature exists. Do not change them.
 """
 import time
 
-from conftest import ALL, wait_until
+from conftest import ALL, rollout_progress, wait_until
 
 NEW = "2.0.0"
 
@@ -17,7 +17,8 @@ def start(service, **body) -> dict:
 
 def wait_for_state(service, rollout_id: int, state: str, timeout: float = 40.0) -> dict:
     wait_until(lambda: service.rollout(rollout_id)["state"] == state, timeout,
-               f"rollout {rollout_id} to be {state} (it is {service.rollout(rollout_id)['state']})")
+               f"rollout {rollout_id} to be {state} (it is {service.rollout(rollout_id)['state']})",
+               progress=rollout_progress(service, rollout_id))
     return service.rollout(rollout_id)
 
 
@@ -35,7 +36,10 @@ def commands_settle(store, quiet: float = 1.5) -> int:
     wait_until(lambda: all(i.state in ("installed", "failed") for i in store.all_installs()),
                message="running installs to finish")
     count = len(store.all_installs())
-    time.sleep(quiet)
+    quiet_until = time.monotonic() + quiet
+    while time.monotonic() < quiet_until:   # fails at the first stray command instead of at the end
+        assert len(store.all_installs()) == count, "install commands were still sent"
+        time.sleep(0.05)
     assert len(store.all_installs()) == count, "install commands were still sent"
     return count
 
@@ -124,7 +128,8 @@ def test_offline_freezer_is_waited_for_and_caught_up(service, store):
         freezers = by_freezer(service.rollout(rollout["id"]))
         return all(f["state"] == "installed" for fid, f in freezers.items() if fid != "frys-07")
 
-    wait_until(others_installed, 40, "the nine reachable freezers to be installed")
+    wait_until(others_installed, 40, "the nine reachable freezers to be installed",
+               progress=rollout_progress(service, rollout["id"]))
     time.sleep(0.5)
     waiting = service.rollout(rollout["id"])
     assert waiting["state"] == "running"
@@ -172,7 +177,8 @@ def test_one_failed_freezer_within_the_limit_does_not_stop_the_others(service, s
         return freezers["frys-04"]["state"] == "failed" and all(
             f["state"] == "installed" for fid, f in freezers.items() if fid != "frys-04")
 
-    wait_until(rest_installed, 40, "nine installed and frys-04 failed")
+    wait_until(rest_installed, 40, "nine installed and frys-04 failed",
+               progress=rollout_progress(service, rollout["id"]))
     wait_for_state(service, rollout["id"], "paused")   # nothing left to do: waits for the operator
 
     store.always_fail.clear()
@@ -216,7 +222,7 @@ def test_install_already_started_is_still_recorded_after_a_pause(service, store)
     freezers = by_freezer(service.rollout(rollout["id"]))
     wait_until(lambda: all(by_freezer(service.rollout(rollout["id"]))[fid]["state"] == "installed"
                            for fid in started if fid != "frys-03"),
-               10, "the results of started installs to be recorded")
+               10, "the results of started installs to be recorded", progress=rollout_progress(service, rollout["id"]))
     assert all(freezers[fid]["state"] == "pending" for fid in ALL if fid not in started)
 
 
@@ -250,7 +256,7 @@ def test_rollout_continues_after_a_restart_of_the_service(service, store):
     store.force_offline.add("frys-07")
     rollout = start(service)
     wait_until(lambda: by_freezer(service.rollout(rollout["id"]))["frys-01"]["state"] == "installed",
-               message="the first canary")
+               message="the first canary", progress=rollout_progress(service, rollout["id"]))
     service.restart()
     assert service.rollout(rollout["id"])["state"] == "running"
     store.force_offline.clear()

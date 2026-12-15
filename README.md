@@ -88,6 +88,14 @@ None of them needs Docker or a network.
   `docs/features/remote-software-installation.md`. **It fails today: the feature is
   not built yet.** The feature is done when it passes.
 
+The fake store runs with short timings (an install takes about half a second), so a
+working rollout finishes in a few seconds. A test waiting on a rollout gives up as soon
+as nothing about it has changed for 3 seconds (its state, the freezers' states,
+attempts and errors, and the install commands the store has received), and at the
+latest after its timeout. A stuck rollout therefore fails in seconds instead of
+minutes. On a very slow machine, raise the window with `ACCEPTANCE_STALL_SECONDS=10
+make acceptance`.
+
 ## Documentation
 
 - `docs/store-api.md`: the store API (fixed).
