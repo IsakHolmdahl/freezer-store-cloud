@@ -1,10 +1,11 @@
 PYTHON ?= python3
 VENV := .venv
 BIN := $(VENV)/bin
+IMAGE ?= storecloud:local
 FAKE_STORE := http://127.0.0.1:8100/api/v1/stores/ica-teststad
 
 .DEFAULT_GOAL := help
-.PHONY: help install test lint acceptance dev run
+.PHONY: help install test lint acceptance dev run image docker
 
 help:
 	@echo 'make install      Create .venv and install the project with dev tools'
@@ -13,6 +14,8 @@ help:
 	@echo 'make acceptance   Acceptance tests: the service against the fake store, in one process'
 	@echo 'make dev          Fake store (port 8100) and the service; dashboard on http://localhost:8000'
 	@echo 'make run          The service against the store in .env (STORE_API_URL, STORE_API_TOKEN)'
+	@echo 'make image        Build the Docker image ($(IMAGE)) from this checkout'
+	@echo 'make docker       Build the image and run it with .env; dashboard on http://localhost:8000'
 
 $(BIN)/pytest: pyproject.toml
 	$(PYTHON) -m venv $(VENV)
@@ -39,3 +42,10 @@ dev: install
 
 run: install
 	$(BIN)/uvicorn --factory storecloud.app:create_app --port 8000
+
+image:
+	docker build -t $(IMAGE) .
+
+# The volume keeps the temperature history when you rebuild the image.
+docker: image
+	docker run --rm -p 8000:8000 --env-file .env -v storecloud-data:/data $(IMAGE)

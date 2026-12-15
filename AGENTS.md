@@ -30,7 +30,6 @@ are asked to build is described in `docs/features/`.
 
 - Finished work goes to `main` as a pull request on this repository (the `origin`
   remote, never its upstream). Do not merge it: the team reviews and merges it.
-- A merge to `main` publishes the Docker image the team runs
-  (`.github/workflows/image.yml`, `Dockerfile`). Keep the image working: the service
-  starts with `create_app` and reads its settings from the environment.
-- Do not change `.github/workflows/`.
+- After a merge the team pulls `main` and builds the Docker image locally
+  (`Dockerfile`, `make docker`). Keep the image working: the service starts with
+  `create_app` and reads its settings from the environment.
