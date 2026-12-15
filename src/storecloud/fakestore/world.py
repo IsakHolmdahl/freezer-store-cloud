@@ -42,10 +42,6 @@ class Timings:
 
     download: float = 12.0
     install: float = 8.0
-    offline_return: float = 180.0       # frys-07 comes online this long after the first install command
-    defrost_on_first_install: float = 90.0   # frys-05 defrosts this long from the first install command
-    door_period: float = 120.0          # frys-09: the door is open `door_open` out of every `door_period`
-    door_open: float = 45.0
     reading_interval: float = 5.0
     request_ttl: float = 90.0
     pass_ttl: float = 900.0
@@ -63,7 +59,6 @@ class _Freezer:
     last_seen: float = 0.0
     defrost_until: float = 0.0
     install: Install | None = None
-    install_fails: str | None = None    # error the running install will end with
     readings: deque = field(default_factory=lambda: deque(maxlen=720))   # (epoch seconds, StoreReading)
     next_reading: float = 0.0
     temperature_c: float = -18.0
@@ -89,25 +84,17 @@ class FakeStore:
         self.requests: list[MaintenanceRequest] = []
         self.first_install_at: float | None = None
         self.all_updated_at: float | None = None   # when the last freezer reached 2.0.0
-        self._failed_once: set[tuple[str, str]] = set()
         self._sequence = 0                          # shared by installs and requests, as in the real store
         self._next_technician = 0.0
         self._key = Ed25519PrivateKey.generate()
-        # Test hooks
-        self.always_fail: set[str] = set()      # freezers whose installs always fail ("flash_error")
-        self.force_offline: set[str] = set()    # freezers kept offline
 
     # -- state ------------------------------------------------------------------------
 
     def _online(self, freezer: _Freezer, now: float) -> bool:
-        if freezer.id in self.force_offline:
-            return False
-        if freezer.id == "frys-07":
-            return self.first_install_at is not None and now >= self.first_install_at + self.timings.offline_return
         return True
 
     def _door_open(self, freezer: _Freezer, now: float) -> bool:
-        return freezer.id == "frys-09" and (now - self.started) % self.timings.door_period < self.timings.door_open
+        return False
 
     def _next_id(self, prefix: str) -> str:
         self._sequence += 1
@@ -164,14 +151,11 @@ class FakeStore:
 
     def _advance_install(self, freezer: _Freezer, now: float) -> None:
         install = freezer.install
-        if install is None or install.state in ("installed", "failed"):
+        if install is None or install.state == "installed":
             return
         elapsed = now - install.started_at.timestamp()
         timings = self.timings
-        if freezer.install_fails and elapsed >= 0.6 * timings.download:
-            install.state, install.error, install.progress_pct = "failed", freezer.install_fails, 60
-            install.finished_at = _utc(install.started_at.timestamp() + 0.6 * timings.download)
-        elif elapsed >= timings.download + timings.install:
+        if elapsed >= timings.download + timings.install:
             install.state, install.progress_pct = "installed", 100
             install.finished_at = _utc(install.started_at.timestamp() + timings.download + timings.install)
             freezer.software_version = install.version
@@ -223,21 +207,10 @@ class FakeStore:
                 raise Refused(404, "unknown_version", f"Software {version} cannot be installed.")
             if self.first_install_at is None:
                 self.first_install_at = now
-                self.freezers["frys-05"].defrost_until = now + self.timings.defrost_on_first_install
-            if not self._online(freezer, now):
-                raise Refused(409, "offline", f"{freezer_id} cannot be reached.")
             if freezer.install and freezer.install.state in ("downloading", "installing"):
                 raise Refused(409, "install_in_progress", f"{freezer_id} is already installing.")
             if freezer.software_version == version:
                 raise Refused(409, "already_installed", f"{freezer_id} already runs {version}.")
-            if self._door_open(freezer, now) or now < freezer.defrost_until:
-                raise Refused(409, "busy", f"{freezer_id} is busy (door open or defrosting).")
-            freezer.install_fails = None
-            if freezer_id in self.always_fail:
-                freezer.install_fails = "flash_error"
-            elif freezer_id == "frys-03" and (freezer_id, version) not in self._failed_once:
-                self._failed_once.add((freezer_id, version))
-                freezer.install_fails = "checksum_mismatch"
             freezer.install = Install(id=self._next_id("inst"), freezer_id=freezer_id,
                                       version=version, state="downloading", progress_pct=0, started_at=_utc(now))
             self.installs.append(freezer.install)

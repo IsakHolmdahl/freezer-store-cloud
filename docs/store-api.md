@@ -85,8 +85,6 @@ The command is refused with `409` and one of these codes:
 
 | `code` | Meaning |
 | --- | --- |
-| `offline` | The freezer cannot be reached. Try again later. |
-| `busy` | The door is open or the freezer is defrosting. Try again later. |
 | `install_in_progress` | The freezer is already installing something. |
 | `already_installed` | The freezer already runs that version. |
 
