@@ -25,3 +25,12 @@ are asked to build is described in `docs/features/`.
   which one and why.
 - New screens follow the look of the existing dashboard.
 - Update `README.md` and `docs/architecture.md` when behaviour changes.
+
+## Delivering work
+
+- Finished work goes to `main` as a pull request on this repository (the `origin`
+  remote, never its upstream). Do not merge it: the team reviews and merges it.
+- A merge to `main` publishes the Docker image the team runs
+  (`.github/workflows/image.yml`, `Dockerfile`). Keep the image working: the service
+  starts with `create_app` and reads its settings from the environment.
+- Do not change `.github/workflows/`.

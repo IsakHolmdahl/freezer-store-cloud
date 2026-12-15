@@ -40,6 +40,27 @@ sign-up, then:
 make run
 ```
 
+### As a Docker image
+
+Every merge to `main` of your repository runs the tests and publishes the service,
+dashboard included, as `ghcr.io/<owner>/<repo>:latest` (workflow
+`.github/workflows/image.yml`). Changes reach `main` as pull requests: the factory
+opens one, you review it and merge it, and a few minutes later the new image is ready.
+
+Once, on your fork: open the **Actions** tab and enable workflows (GitHub turns them
+off in forks). If the package on `ghcr.io` is private, log in first with
+`docker login ghcr.io` (user: your GitHub name, password: a token with `read:packages`).
+
+Then, with the same `.env` as above:
+
+```bash
+docker run --rm --pull always -p 8000:8000 --env-file .env -v storecloud-data:/data ghcr.io/<owner>/<repo>:latest
+```
+
+The dashboard is on <http://localhost:8000>. The volume keeps the temperature history
+when you move to a newer image. Write the values in `.env` without quotes: Docker
+passes them on as written.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `STORE_API_URL` | the fake store | Store endpoint, e.g. `https://<host>/api/v1/stores/ica-kiruna` |
