@@ -34,16 +34,19 @@ def test_readings_are_collected_once_each(worker, client, clock):
 
 
 def test_warm_freezer_raises_an_alarm(worker, client, store):
-    store.freezers["frys-02"].setpoint_c = -10.0
+    store.freezers["frys-02"].setpoint_c = store.freezers["frys-02"].temperature_c = -10.0
     worker.run_once()
     assert client.get("/freezers/frys-02").json()["alarm"] is True
     assert client.get("/summary").json()["alarms"] == 1
 
 
 def test_defrost_warms_a_freezer_a_little_without_alarm_but_not_a_lot(worker, client, store):
+    # The real store warms a freezer gradually; start them where defrosting takes them.
     store.freezers["frys-03"].defrost_until = float("inf")
+    store.freezers["frys-03"].temperature_c = -10.0
     store.freezers["frys-04"].defrost_until = float("inf")
     store.freezers["frys-04"].setpoint_c = 20.0
+    store.freezers["frys-04"].temperature_c = 28.0
     worker.run_once()
     mild = client.get("/freezers/frys-03").json()
     assert (mild["defrosting"], mild["alarm"]) == (True, False)

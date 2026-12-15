@@ -39,10 +39,10 @@ def create_fake_app(store: FakeStore) -> FastAPI:
 
     def authorised(store_id: str, request: Request) -> None:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
-        if scheme.lower() != "bearer" or token != store.token:
-            raise Refused(401, "unauthorised", "missing or wrong token")
+        if scheme.lower() != "bearer" or token.strip() != store.token:
+            raise Refused(401, "unauthorized", "Send 'Authorization: Bearer <store token>'.")
         if store_id != store.id:
-            raise Refused(403, "forbidden", "the token belongs to another store")
+            raise Refused(403, "wrong_store", "This token belongs to another store.")
 
     api = APIRouter(prefix="/api/v1/stores/{store_id}", dependencies=[Depends(authorised)])
 
