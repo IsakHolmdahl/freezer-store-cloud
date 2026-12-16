@@ -40,8 +40,6 @@ workshop organisers; you cannot change it. Your cloud service is the only client
 }
 ```
 
-An offline freezer keeps its last known values; `last_seen` shows how old they are.
-
 `GET /freezers/{freezer_id}/readings?since=<time>&limit=<n>` returns measurements,
 oldest first, one every 5 seconds, at most the last hour. `since` is exclusive;
 `limit` defaults to 200 (maximum 1000).
@@ -79,7 +77,6 @@ store, oldest first).
 | `downloading` | The freezer fetches the software. `progress_pct` rises 0–100. |
 | `installing` | The freezer installs and restarts. |
 | `installed` | Done. `software_version` of the freezer is now the new version. |
-| `failed` | Not installed; `error` says why. The freezer keeps its old version and can be told to install again. |
 
 The command is refused with `409` and one of these codes:
 
