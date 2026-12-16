@@ -60,15 +60,11 @@ defrost warms it a little. Both are computed when the API is asked.
 ## The fake store
 
 `FakeStore` follows `docs/store-api.md`. Its state moves with a clock that is passed
-in, so unit tests control time. Its freezers have the habits of the real ones:
+in, so unit tests control time. Its freezers are well behaved: they are reachable and
+an install command succeeds.
 
-- `frys-07` is offline until some time after the first install command to the store.
-- `frys-03` fails its first install of each version (`checksum_mismatch`).
-- `frys-09` has its door open part of the time; `frys-05` defrosts for a while from
-  the first install command. Both answer `busy` meanwhile.
-
-Hooks for tests: `always_fail` and `force_offline` (sets of freezer ids),
-`enqueue_request` (a technician asks for maintenance) and `mint_pass`.
+Hooks for tests: `enqueue_request` (a technician asks for maintenance) and
+`mint_pass`.
 
 ## Design rules
 
