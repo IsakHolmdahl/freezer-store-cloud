@@ -22,6 +22,7 @@ except its own users, so it can run on a laptop.
 | `db.py` | Tables and `Database`, the only code that touches SQLAlchemy sessions. |
 | `sync.py` | Copies freezer states and new readings from the store API to the database. |
 | `maintenance.py` | Decides pending maintenance requests: checks the technician pass and the request. |
+| `rollout.py` | `Rollouts`: software rollouts in memory. Sends installs to freezers and follows them. |
 | `app.py` | `create_app`, the HTTP API, the dashboard and `Worker`, the background loop. |
 | `static/index.html` | The dashboard: one page that reads the HTTP API. |
 | `fakestore/world.py` | `FakeStore`: the ten freezers and their behaviour. |
@@ -36,6 +37,8 @@ Every `POLL_INTERVAL_SECONDS` the `Worker` does one pass:
    If a fetch fails, the previous snapshot stays intact.
 2. `Approver.run_once`: fetch the pending maintenance requests, decide each one,
    send the decision to the store API and record it.
+3. `Rollouts.run_once`: read the install list of the store API, update the running
+   rollouts, and send an install to each freezer that is still `pending`.
 
 A failed pass is logged and shown as `sync_error` in `GET /summary`; the next pass
 tries again.
@@ -55,6 +58,9 @@ defrost warms it a little. Both are computed when the API is asked.
 | `GET /freezers/{id}/readings?limit=` | Readings, newest first |
 | `GET /summary` | Counts, software versions in use, time and error of the last pass |
 | `GET /software` | Installable software, as listed by the store API |
+| `POST /rollouts` | Starts a rollout `{"version", "freezer_ids"?}`. `201` with the rollout; `404` unknown version, `422` unknown freezer, `409` another rollout is running |
+| `GET /rollouts` | All rollouts, newest first |
+| `GET /rollouts/{id}` | One rollout with the state of each freezer |
 | `GET /maintenance-requests?limit=` | Decided maintenance requests, newest first |
 | `GET /` | Dashboard |
 
@@ -63,6 +69,9 @@ defrost warms it a little. Both are computed when the API is asked.
 `FakeStore` follows `docs/store-api.md`. Its state moves with a clock that is passed
 in, so unit tests control time. Its freezers are well behaved: they are reachable and
 an install command succeeds.
+
+`FakeStore.start_install` (what `POST /freezers/{id}/install` calls) is followed through
+`GET /installs`, so the rollout engine sees the same states as with the real store.
 
 Hooks for tests: `enqueue_request` (a technician asks for maintenance) and
 `mint_pass`.
@@ -73,11 +82,17 @@ Hooks for tests: `enqueue_request` (a technician asks for maintenance) and
 - Logic takes its clock and its `StoreApi` as parameters, so tests need no network
   and no waiting.
 - Background work starts in the lifespan of the app and stops with it.
+- Rollouts (`rollout.py`) are kept in memory by one `Rollouts` object shared by the HTTP
+  API and the worker, guarded by a lock. A restart forgets them; installs already on
+  freezers stay. Rollout states: `running`, `completed` (every freezer `installed`),
+  `failed` (a freezer's install failed, or the store refused it for another reason).
+  A rollout never sends a second install to a freezer. A freezer busy with another
+  install (`409 install_in_progress`) stays `pending` and is tried again on the next pass.
 - Keep freezer records, readings and maintenance decisions in the database so
   they survive a service restart.
 - [Software rollouts](features/remote-software-installation.md#rollout-state) are
-  the exception. Prefer in-memory state shared by the API and background worker
-  within one app instance. No rollout tables or restart recovery are required.
+  the exception: in-memory state shared by the API and background worker within one
+  app instance. No rollout tables or restart recovery are required.
 - `create_app(settings, store_api=...)` is how the acceptance tests start the
   service; keep that signature.
 - Timestamps are stored as Unix seconds in UTC and returned as ISO 8601.
