@@ -66,6 +66,10 @@ written.
 | `ALARM_ABOVE_C` | `-15` | Warmer than this is an alarm |
 | `DEFROST_ALARM_ABOVE_C` | `0` | The alarm limit while a freezer defrosts |
 
+Keep the SQLite database on local storage. Write-ahead logging (WAL) lets the
+background worker commit a sync while the dashboard reads the previous snapshot.
+Keep the `-wal` and `-shm` files alongside the database while it is open.
+
 ## Commands
 
 | Command | Does |

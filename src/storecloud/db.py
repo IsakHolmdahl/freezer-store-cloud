@@ -58,44 +58,52 @@ class MaintenanceDecision(Base):
 
 class Database:
     def __init__(self, url: str):
-        options: dict[str, Any] = {"connect_args": {"check_same_thread": False}} if url.startswith("sqlite") else {}
+        options: dict[str, Any] = {}
+        if url.startswith("sqlite"):
+            options["connect_args"] = {"check_same_thread": False, "timeout": 30.0}
         if url in ("sqlite://", "sqlite:///:memory:"):
             options["poolclass"] = StaticPool  # one shared in-memory database
         self.engine = create_engine(url, **options)
+        if self.engine.dialect.name == "sqlite" and self.engine.url.database not in (None, "", ":memory:"):
+            # WAL persists in the file. Set it once at startup, not on every pool checkout.
+            with self.engine.connect() as conn:
+                conn.exec_driver_sql("PRAGMA journal_mode=WAL").close()
         Base.metadata.create_all(self.engine)
 
     def session(self) -> Session:
         return Session(self.engine, expire_on_commit=False)
 
-    def save_freezer(self, state: FreezerState) -> None:
-        with self.session() as session, session.begin():
-            freezer = session.get(Freezer, state.id)
-            if freezer is None:
-                freezer = Freezer(id=state.id)
-                session.add(freezer)
-            freezer.name = state.name
-            freezer.online = state.online
-            freezer.last_seen = state.last_seen.timestamp()
-            freezer.software_version = state.software_version
-            freezer.temperature_c = state.temperature_c
-            freezer.setpoint_c = state.setpoint_c
-            freezer.door_open = state.door_open
-            freezer.defrosting = state.defrosting
+    def latest_reading_times(self) -> dict[str, float | None]:
+        """One indexed lookup per freezer rather than a scan of the entire history."""
+        latest = select(func.max(Reading.ts)).where(Reading.freezer_id == Freezer.id).scalar_subquery()
+        with self.session() as session:
+            return {key: ts for key, ts in session.execute(select(Freezer.id, latest))}
 
-    def add_readings(self, freezer_id: str, readings: list[StoreReading]) -> None:
-        """Adds readings newer than the newest one stored for this freezer."""
-        newest = self.newest_reading_ts(freezer_id)
+    def save_snapshot(self, states: list[FreezerState], readings: dict[str, list[StoreReading]]) -> None:
+        """Commit a complete poll in one transaction, after all store calls have finished."""
         with self.session() as session, session.begin():
-            for reading in readings:
-                if newest is None or reading.ts.timestamp() > newest:
+            existing = {f.id: f for f in session.scalars(select(Freezer))}
+            for state in states:
+                freezer = existing.get(state.id)
+                if freezer is None:
+                    freezer = Freezer(id=state.id)
+                    session.add(freezer)
+                freezer.name = state.name
+                freezer.online = state.online
+                freezer.last_seen = state.last_seen.timestamp()
+                freezer.software_version = state.software_version
+                freezer.temperature_c = state.temperature_c
+                freezer.setpoint_c = state.setpoint_c
+                freezer.door_open = state.door_open
+                freezer.defrosting = state.defrosting
+
+            session.flush()  # Insert new parent rows before their readings.
+            for freezer_id, batch in readings.items():
+                for reading in batch:
                     session.add(Reading(
                         freezer_id=freezer_id, ts=reading.ts.timestamp(), temperature_c=reading.temperature_c,
                         setpoint_c=reading.setpoint_c, door_open=reading.door_open, defrosting=reading.defrosting,
                     ))
-
-    def newest_reading_ts(self, freezer_id: str) -> float | None:
-        with self.session() as session:
-            return session.scalar(select(func.max(Reading.ts)).where(Reading.freezer_id == freezer_id))
 
     def freezers(self) -> list[Freezer]:
         with self.session() as session:

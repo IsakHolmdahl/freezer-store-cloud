@@ -8,9 +8,12 @@ from storecloud.storeapi import StoreApi
 def sync_freezers(api: StoreApi, db: Database) -> int:
     """One pass over all freezers. Returns the number of freezers read."""
     freezers = api.freezers()
+    latest = db.latest_reading_times()
+    readings = {}
     for state in freezers:
-        db.save_freezer(state)
-        newest = db.newest_reading_ts(state.id)
+        newest = latest.get(state.id)
         since = datetime.fromtimestamp(newest, UTC) if newest is not None else None
-        db.add_readings(state.id, api.readings(state.id, since=since, limit=1000))
+        batch = api.readings(state.id, since=since, limit=1000)
+        readings[state.id] = [row for row in batch if newest is None or row.ts.timestamp() > newest]
+    db.save_snapshot(freezers, readings)
     return len(freezers)

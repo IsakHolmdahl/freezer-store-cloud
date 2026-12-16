@@ -4,5 +4,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.db
+*.db-wal
+*.db-shm
 .env
 .scion/agents/
