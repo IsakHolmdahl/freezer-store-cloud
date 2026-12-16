@@ -31,8 +31,9 @@ except its own users, so it can run on a laptop.
 
 Every `POLL_INTERVAL_SECONDS` the `Worker` does one pass:
 
-1. `sync_freezers`: read all freezers, save their state, fetch the readings that
-   are newer than the newest one stored.
+1. `sync_freezers`: fetch all freezer states and new readings before opening a
+   write transaction. Commit them together so readers see a complete snapshot.
+   If a fetch fails, the previous snapshot stays intact.
 2. `Approver.run_once`: fetch the pending maintenance requests, decide each one,
    send the decision to the store API and record it.
 
