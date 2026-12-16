@@ -69,6 +69,35 @@
            border-radius: var(--radius); }
   .banner { margin-top: 20px; padding: 10px 14px; border: 1px solid var(--warn); color: var(--warn);
             border-radius: var(--radius); }
+
+  /* Software and rollouts */
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+           padding: 14px 16px; }
+  .versions { display: flex; gap: var(--gap); flex-wrap: wrap; }
+  .version { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; min-width: 180px; }
+  .version b { font: 600 18px/1.2 var(--mono); }
+  .version small { display: block; color: var(--mist); margin-top: 4px; }
+  form.rollout { display: grid; gap: 12px; }
+  form.rollout label { color: var(--mist); font-size: 13px; }
+  form.rollout select, form.rollout button {
+    font: inherit; color: var(--frost); background: var(--night); border: 1px solid var(--line);
+    border-radius: 6px; padding: 6px 10px; }
+  form.rollout button { background: var(--ice); color: var(--night); font-weight: 600; cursor: pointer;
+                        justify-self: start; padding: 8px 16px; }
+  form.rollout button:disabled { opacity: .5; cursor: default; }
+  .picks { display: flex; gap: 8px 14px; flex-wrap: wrap; font-family: var(--mono); font-size: 13px; }
+  .picks label { color: var(--frost); display: inline-flex; gap: 6px; align-items: center; }
+  .notice { margin-top: 10px; color: var(--hot); min-height: 1em; }
+  .rollouts td a { color: var(--ice); cursor: pointer; text-decoration: underline; }
+  .selected td { background: #1b3350; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; min-width: 120px; }
+  .bar i { display: block; height: 100%; background: var(--ok); }
+  @media (max-width: 640px) {
+    main { padding: 0 12px 32px; }
+    table { font-size: 13px; }
+    th, td { padding: 7px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
@@ -82,6 +111,31 @@
 
   <h2>Freezers</h2>
   <div class="cards" id="cards"></div>
+
+  <h2>Software</h2>
+  <div class="versions" id="versions"></div>
+
+  <h2>Start a rollout</h2>
+  <div class="panel">
+    <form class="rollout" id="start">
+      <label>Version
+        <select id="version" required></select>
+      </label>
+      <div>
+        <div class="muted" style="font-size:13px;margin-bottom:6px">
+          Freezers (none ticked: all that do not run this version yet)
+        </div>
+        <div class="picks" id="picks"></div>
+      </div>
+      <button type="submit" id="go">Start rollout</button>
+      <div class="notice" id="notice" role="alert"></div>
+    </form>
+  </div>
+
+  <h2>Rollouts</h2>
+  <div id="rollouts"></div>
+
+  <div id="rollout-detail"></div>
 
   <h2>Maintenance requests</h2>
   <div id="maintenance"></div>
@@ -143,24 +197,134 @@ function maintenanceTable(decisions) {
 
 async function refresh() {
   try {
-    const [summary, freezers, decisions] = await Promise.all(
-      ["/summary", "/freezers", "/maintenance-requests?limit=15"].map(u => fetch(u).then(r => r.json())));
+    const [summary, freezers, decisions, software, rollouts] = await Promise.all(
+      ["/summary", "/freezers", "/maintenance-requests?limit=15", "/software", "/rollouts"]
+        .map(u => fetch(u).then(r => r.json())));
     document.getElementById("store").textContent = summary.store || "Store";
     document.getElementById("synced").textContent =
       summary.last_sync ? "read from the store at " + clock(summary.last_sync) : "waiting for the store…";
     const error = document.getElementById("error");
     error.hidden = !summary.sync_error;
     error.textContent = summary.sync_error ? "The store API cannot be read: " + summary.sync_error : "";
-    const software = Object.entries(summary.software).map(([v, n]) => `${v} × ${n}`).join("  ") || "–";
+    const software_counts = Object.entries(summary.software).map(([v, n]) => `${v} × ${n}`).join("  ") || "–";
     document.getElementById("figures").replaceChildren(
       figure("Freezers", summary.freezers), figure("Online", summary.online),
-      figure("Offline", summary.offline), figure("Alarms", summary.alarms), figure("Software", software));
+      figure("Offline", summary.offline), figure("Alarms", summary.alarms), figure("Software", software_counts));
     document.getElementById("cards").replaceChildren(...freezers.map(card));
     document.getElementById("maintenance").replaceChildren(maintenanceTable(decisions));
+    renderSoftware(software);
+    renderStartForm(freezers, software, rollouts);
+    renderRollouts(rollouts);
+    await renderDetail(rollouts);
   } catch (problem) {
     document.getElementById("synced").textContent = "service not reachable";
   }
 }
+
+function renderSoftware(software) {
+  const list = software.length ? software.map(s => {
+    const box = el("div", "version");
+    box.append(el("b", "", s.version), el("small", "", "released " + s.released),
+               el("small", "", s.notes || ""));
+    return box;
+  }) : [el("div", "empty", "No installable software listed.")];
+  document.getElementById("versions").replaceChildren(...list);
+}
+
+// The form is rebuilt only when its options change, so a choice the operator is making survives refreshes.
+let formKey = "";
+function renderStartForm(freezers, software, rollouts) {
+  const key = JSON.stringify([freezers.map(f => f.id), software.map(s => s.version)]);
+  const running = rollouts.some(r => r.state === "running");
+  document.getElementById("go").disabled = running || !software.length;
+  document.getElementById("notice").textContent = running ? "A rollout is running; wait for it to finish." : "";
+  if (key === formKey) return;
+  formKey = key;
+  const select = document.getElementById("version");
+  select.replaceChildren(...software.map(s => el("option", "", s.version)));
+  const picks = freezers.map(f => {
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox"; box.name = "freezer"; box.value = f.id;
+    label.append(box, f.id + " · " + f.software_version);
+    return label;
+  });
+  document.getElementById("picks").replaceChildren(...picks);
+}
+
+function renderRollouts(rollouts) {
+  if (!rollouts.length) {
+    document.getElementById("rollouts").replaceChildren(el("div", "empty", "No rollouts yet."));
+    return;
+  }
+  const table = el("table");
+  const head = el("tr");
+  ["Started", "Version", "State", "Freezers installed", ""].forEach(t => head.append(el("th", "", t)));
+  table.append(head);
+  for (const r of rollouts) {
+    const row = el("tr", selectedRollout === r.id ? "selected" : "");
+    const done = r.freezers.filter(f => f.state === "installed").length;
+    const open = el("a", "", "view");
+    open.tabIndex = 0;
+    open.addEventListener("click", () => { selectedRollout = r.id; refresh(); });
+    open.addEventListener("keydown", e => { if (e.key === "Enter") { selectedRollout = r.id; refresh(); } });
+    row.append(el("td", "num", clock(r.created_at)), el("td", "num", r.version),
+               el("td", "", r.state), el("td", "num", `${done} / ${r.freezers.length}`),
+               el("td"));
+    row.lastChild.append(open);
+    table.append(row);
+  }
+  document.getElementById("rollouts").replaceChildren(table);
+}
+
+async function renderDetail(rollouts) {
+  const box = document.getElementById("rollout-detail");
+  const id = selectedRollout ?? (rollouts[0] && rollouts[0].id);
+  if (id === undefined || id === null) { box.replaceChildren(); return; }
+  const r = await fetch("/rollouts/" + id).then(res => res.ok ? res.json() : null);
+  if (!r) { box.replaceChildren(); return; }
+  const heading = el("h2", "", `Rollout ${r.id} · ${r.version} · ${r.state}`);
+  const table = el("table");
+  const head = el("tr");
+  ["Freezer", "State", "Progress"].forEach(t => head.append(el("th", "", t)));
+  table.append(head);
+  const order = ["pending", "sent", "downloading", "installing", "installed"];
+  for (const f of r.freezers) {
+    const row = el("tr");
+    const share = Math.round(100 * (order.indexOf(f.state) + 1) / order.length);
+    const bar = el("div", "bar");
+    const fill = el("i");
+    fill.style.width = share + "%";
+    bar.append(fill);
+    row.append(el("td", "num", f.freezer_id), el("td", "", f.state), el("td"));
+    row.lastChild.append(bar);
+    table.append(row);
+  }
+  box.replaceChildren(heading, table);
+}
+
+let selectedRollout = null;
+
+document.getElementById("start").addEventListener("submit", async e => {
+  e.preventDefault();
+  const notice = document.getElementById("notice");
+  const ticked = [...document.querySelectorAll("input[name=freezer]:checked")].map(i => i.value);
+  const body = { version: document.getElementById("version").value };
+  if (ticked.length) body.freezer_ids = ticked;
+  const response = await fetch("/rollouts", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (response.status === 201) {
+    const created = await response.json();
+    selectedRollout = created.id;
+    notice.textContent = "";
+    refresh();
+    return;
+  }
+  const messages = { 404: "That version is not installable.", 409: "A rollout is already running.",
+                     422: "One of the chosen freezers is unknown." };
+  notice.textContent = messages[response.status] || "The rollout could not be started.";
+});
+
 refresh();
 setInterval(refresh, 3000);
 </script>
