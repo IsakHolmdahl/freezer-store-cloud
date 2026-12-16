@@ -71,8 +71,12 @@ Hooks for tests: `enqueue_request` (a technician asks for maintenance) and
 - Only `storeapi.py` knows HTTP details of the store API; only `db.py` opens sessions.
 - Logic takes its clock and its `StoreApi` as parameters, so tests need no network
   and no waiting.
-- Background work starts in the lifespan of the app and stops with it. The service
-  must come back in the same state after a restart, so state lives in the database.
+- Background work starts in the lifespan of the app and stops with it.
+- Keep freezer records, readings and maintenance decisions in the database so
+  they survive a service restart.
+- [Software rollouts](features/remote-software-installation.md#rollout-state) are
+  the exception. Prefer in-memory state shared by the API and background worker
+  within one app instance. No rollout tables or restart recovery are required.
 - `create_app(settings, store_api=...)` is how the acceptance tests start the
   service; keep that signature.
 - Timestamps are stored as Unix seconds in UTC and returned as ISO 8601.

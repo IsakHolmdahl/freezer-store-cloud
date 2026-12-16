@@ -27,6 +27,16 @@ version. The service carries it out in the background.
 4. **Rollout view.** A screen that shows the rollouts and, for one rollout, every
    freezer with its state. It follows the look of the existing screens.
 
+## Rollout state
+
+Keep active and completed rollouts, including each freezer’s progress, available
+across requests and dashboard refreshes while the service runs. Prefer keeping
+this state in memory. No database changes are needed for rollouts.
+
+After a service restart, the rollout list may be empty. The service does not
+need to resume interrupted rollouts or restore their history. Restarting the
+service does not undo software already installed on a freezer.
+
 ## HTTP contract of this service
 
 The acceptance tests use exactly this. Do not change names or shapes.
