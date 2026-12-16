@@ -84,7 +84,7 @@ class EnergyHour(BaseModel):
 
 
 class StoreApiError(Exception):
-    """The store API answered with an error. `code` is its machine code (e.g. `offline`)."""
+    """The store API answered with an error. `code` is its machine code (e.g. `already_installed`)."""
 
     def __init__(self, status: int, code: str, message: str):
         super().__init__(f"store API {status} {code}: {message}")

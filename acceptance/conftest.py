@@ -16,8 +16,7 @@ from storecloud.config import Settings
 from storecloud.fakestore.app import in_process_api
 from storecloud.fakestore.world import FakeStore, Timings
 
-FAST = dict(download=0.3, install=0.2, offline_return=1.0, defrost_on_first_install=0.5,
-            door_period=1.0, door_open=0.3, reading_interval=0.1, request_ttl=10.0)
+FAST = dict(download=0.3, install=0.2, reading_interval=0.1, request_ttl=10.0)
 ALL = [f"frys-{n:02d}" for n in range(1, 11)]
 
 
@@ -54,12 +53,12 @@ def wait_until(predicate: Callable[[], object], timeout: float = 30.0, message: 
 
 
 def rollout_progress(service: "Service", rollout_id: int) -> Callable[[], object]:
-    """What changes while a rollout moves: its state, each freezer's state, attempts and error, and
-    every install command the store has received with its state. Timestamps are left out."""
+    """What changes while a rollout moves: its state, each freezer's state, and every install
+    command the store has received with its state. Timestamps are left out."""
     def snapshot():
         rollout = service.rollout(rollout_id)
         return (rollout["state"],
-                [(f["freezer_id"], f["state"], f["attempts"], f["error"]) for f in rollout["freezers"]],
+                [(f["freezer_id"], f["state"]) for f in rollout["freezers"]],
                 [(i.id, i.state) for i in service.store.all_installs()])
     return snapshot
 

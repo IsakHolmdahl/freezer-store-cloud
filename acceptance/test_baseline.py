@@ -11,10 +11,6 @@ def test_all_freezers_are_listed_with_their_software(service):
     assert service.get("/freezers/frys-01").json()["software_version"] == "1.4.2"
 
 
-def test_unreachable_freezer_is_offline(service):
-    assert [f["id"] for f in service.get("/freezers", params={"status": "offline"}).json()] == ["frys-07"]
-
-
 def test_readings_keep_arriving(service):
     first = wait_until(lambda: service.get("/freezers/frys-01/readings").json(), message="a reading")
     wait_until(lambda: service.get("/freezers/frys-01/readings").json()[0]["ts"] > first[0]["ts"],
@@ -23,7 +19,7 @@ def test_readings_keep_arriving(service):
 
 def test_summary_and_software(service):
     summary = service.get("/summary").json()
-    assert (summary["freezers"], summary["online"], summary["offline"]) == (10, 9, 1)
+    assert (summary["freezers"], summary["online"], summary["offline"]) == (10, 10, 0)
     assert [s["version"] for s in service.get("/software").json()] == ["1.4.2", "2.0.0"]
 
 

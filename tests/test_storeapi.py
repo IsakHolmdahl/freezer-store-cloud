@@ -22,8 +22,8 @@ def test_install_and_installs(api):
 
 def test_refusal_carries_the_code(api):
     with pytest.raises(StoreApiError) as error:
-        api.install("frys-07", "2.0.0")
-    assert (error.value.status, error.value.code) == (409, "offline")
+        api.install("frys-01", "1.4.2")
+    assert (error.value.status, error.value.code) == (409, "already_installed")
 
 
 def test_wrong_token_and_wrong_store(store):

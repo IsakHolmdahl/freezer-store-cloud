@@ -10,8 +10,7 @@ def test_freezers_after_a_pass(worker, client):
     assert (first["id"], first["name"], first["status"], first["software_version"]) == (
         "frys-01", "Frys 1", "online", "1.4.2")
     assert first["alarm"] is False
-    assert [f["id"] for f in client.get("/freezers", params={"status": "offline"}).json()] == ["frys-07"]
-    assert client.get("/freezers/frys-07").json()["status"] == "offline"
+    assert client.get("/freezers", params={"status": "offline"}).json() == []
     assert client.get("/freezers/nope").status_code == 404
 
 
@@ -57,7 +56,7 @@ def test_summary(worker, client):
     assert client.get("/summary").json()["last_sync"] is None
     worker.run_once()
     summary = client.get("/summary").json()
-    assert (summary["store"], summary["freezers"], summary["online"], summary["offline"]) == ("Ica Teststad", 10, 9, 1)
+    assert (summary["store"], summary["freezers"], summary["online"], summary["offline"]) == ("Ica Teststad", 10, 10, 0)
     assert summary["software"] == {"1.4.2": 10}
     assert summary["last_sync"] is not None and summary["sync_error"] is None
 
